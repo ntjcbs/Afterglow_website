@@ -3,9 +3,9 @@
 //   privacy.html   from PRIVACY.md, the same text the app shows in About Afterglow
 //   images/icon-*  the app icon as macOS draws it, from Support/AppIcon.icon
 //   images/*.jpg   web-sized copies of the store screenshots in dist/AppStoreMedia
-//   video/         the store previews, repackaged for the web, with their poster frames
+//   video/         the sizzle reel and the store previews, for the web, with their poster frames
 //
-// index.html, support.html and style.css are written by hand. Run from this
+// index.html, support.html, credits.html and style.css are written by hand. Run from this
 // repository's root after changing the policy, the icon or the screenshots:
 //   swift scripts/make-site.swift [path to the Afterglow repository]
 // The app's repository defaults to ../Afterglow, beside this one.
@@ -80,7 +80,7 @@ let privacy = """
   <footer class="bottom">
     <div class="wrap">
       <span>© 2026 Nate Jacobs</span>
-      <nav><a href="support.html">Support</a><a href="privacy.html">Privacy Policy</a></nav>
+      <nav><a href="support.html">Support</a><a href="privacy.html">Privacy Policy</a><a href="credits.html">Credits</a></nav>
     </div>
   </footer>
 </body>
@@ -155,7 +155,19 @@ for (source, name) in screenshots.sorted(by: { $0.key < $1.key }) {
 }
 print("Wrote images/" + screenshots.values.sorted().map { "\($0).jpg" }.joined(separator: ", "))
 
-// MARK: Preview videos
+// MARK: Videos
+
+/// Writes `asset`'s frame at `seconds` as video/`name`.jpg, shown before it plays.
+func writePoster(_ asset: AVURLAsset, at seconds: Double, name: String) async throws {
+    let frames = AVAssetImageGenerator(asset: asset)
+    frames.appliesPreferredTrackTransform = true
+    frames.maximumSize = CGSize(width: 1600, height: 900)
+    frames.requestedTimeToleranceBefore = .zero
+    frames.requestedTimeToleranceAfter = .zero
+    let (poster, _) = try await frames.image(at: CMTime(seconds: seconds, preferredTimescale: 600))
+    try NSBitmapImageRep(cgImage: poster).representation(using: .jpeg, properties: [.compressionFactor: 0.82])!
+        .write(to: site.appendingPathComponent("video/\(name).jpg"))
+}
 
 // The store previews, repackaged for the web without re-encoding: each an MP4
 // with its index at the front, so it starts before it has fully downloaded,
@@ -165,6 +177,22 @@ print("Wrote images/" + screenshots.values.sorted().map { "\($0).jpg" }.joined(s
 let previews = media.appendingPathComponent("previews")
 let video = site.appendingPathComponent("video")
 try FileManager.default.createDirectory(at: video, withIntermediateDirectories: true)
+// The sizzle reel's mashup, in the app's two copies for a web page: 1080p in
+// HEVC, and 720p in H.264 for browsers without it. The poster is cut from the
+// full-size one, which is past GitHub's 100 MB limit for a file.
+let reels = root.appendingPathComponent("dist/SocialClips/reel")
+let reelCopies = ["web-page": "reel.mp4", "web-light": "reel-720.mp4"]
+if reelCopies.keys.allSatisfy({ FileManager.default.fileExists(atPath: reels.appendingPathComponent("afterglow-reel-c-\($0).mp4").path) }) {
+    for (source, name) in reelCopies {
+        let movie = video.appendingPathComponent(name)
+        try? FileManager.default.removeItem(at: movie)
+        try FileManager.default.copyItem(at: reels.appendingPathComponent("afterglow-reel-c-\(source).mp4"), to: movie)
+    }
+    try await writePoster(AVURLAsset(url: reels.appendingPathComponent("afterglow-reel-c-web.mp4")), at: 5.2, name: "reel")
+    print("Wrote video/reel.mp4, reel-720.mp4 and reel.jpg")
+} else {
+    print("Missing the reel in \(reels.path): run zsh Scripts/make-store-media.sh reel in the app's repository first. Kept the existing reel.")
+}
 // The store's upload order, from upload_previews in the app's Scripts/make-store-media.sh.
 let available = ((try? FileManager.default.contentsOfDirectory(atPath: previews.path)) ?? [])
     .filter { $0.hasSuffix(".mov") }.map { String($0.dropLast(4)) }
@@ -185,25 +213,17 @@ if names.isEmpty {
         export.shouldOptimizeForNetworkUse = true
         try await export.export(to: movie, as: .mp4)
 
-        // The frame shown before it plays.
-        let frames = AVAssetImageGenerator(asset: asset)
-        frames.appliesPreferredTrackTransform = true
-        frames.maximumSize = CGSize(width: 1600, height: 900)
-        frames.requestedTimeToleranceBefore = .zero
-        frames.requestedTimeToleranceAfter = .zero
-        let (poster, _) = try await frames.image(at: CMTime(seconds: posterSeconds[name] ?? 8, preferredTimescale: 600))
-        try NSBitmapImageRep(cgImage: poster).representation(using: .jpeg, properties: [.compressionFactor: 0.82])!
-            .write(to: video.appendingPathComponent("\(name).jpg"))
+        try await writePoster(asset, at: posterSeconds[name] ?? 8, name: name)
         let megabytes = Double((try? FileManager.default.attributesOfItem(atPath: movie.path)[.size] as? Int) ?? 0) / 1_000_000
         print(String(format: "Wrote video/%@.mp4 (%.1f MB) and video/%@.jpg", name, megabytes, name))
     }
     // Anything else is a preview no longer in the upload set, or a temporary copy left by the export.
-    let kept = Set(names.flatMap { ["\($0).mp4", "\($0).jpg"] })
+    let kept = Set((names + ["reel", "reel-720"]).flatMap { ["\($0).mp4", "\($0).jpg"] })
     for leftover in try FileManager.default.contentsOfDirectory(atPath: video.path) where !kept.contains(leftover) {
         try FileManager.default.removeItem(at: video.appendingPathComponent(leftover))
         print("Removed video/\(leftover)")
     }
-    print("Videos in upload order: " + names.joined(separator: ", ") + ". index.html lists them in its See it move section.")
+    print("Videos in upload order: " + names.joined(separator: ", ") + ". index.html lists them in its Fast or calm section.")
 }
 
 // GitHub Pages: serve the files as they are, at the site's own domain.
