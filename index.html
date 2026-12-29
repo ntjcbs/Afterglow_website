@@ -35,12 +35,12 @@
       <a class="store-badge" href="https://apps.apple.com/app/id6826041257"><img src="images/download-on-the-mac-app-store.svg" alt="Download on the Mac App Store" width="156" height="40"></a>
       <p class="requires">Free · Requires a Mac with Apple silicon and macOS 14.2 or later</p>
       <!-- The sizzle reel, from scripts/make-site.swift: 1080p in HEVC, or 720p in H.264 for browsers without it. Nothing downloads until play is pressed. -->
-      <div class="reel">
+      <div class="player reel">
         <video class="shot" controls playsinline preload="none" poster="video/reel.jpg" width="1920" height="1080" aria-label="What does your music look like? Afterglow in 25 seconds">
           <source src="video/reel.mp4" type='video/mp4; codecs="hvc1.1.6.L123.B0, mp4a.40.2"'>
           <source src="video/reel-720.mp4" type="video/mp4">
         </video>
-        <button class="play" type="button" hidden>What does your music look like?</button>
+        <p class="title">What does your music look like?</p>
       </div>
     </section>
 
@@ -80,12 +80,16 @@
       <h2 class="section-title">Fast or calm</h2>
       <!-- The App Store previews, in upload order, from scripts/make-site.swift. Nothing downloads until play is pressed. -->
       <div class="movies">
-        <video class="shot" controls playsinline preload="none" poster="video/fire-drop.jpg" width="1920" height="1080" aria-label="Afterglow preview: warm and fast">
-          <source src="video/fire-drop.mp4" type="video/mp4">
-        </video>
-        <video class="shot" controls playsinline preload="none" poster="video/calm-tide.jpg" width="1920" height="1080" aria-label="Afterglow preview: cool and calm">
-          <source src="video/calm-tide.mp4" type="video/mp4">
-        </video>
+        <div class="player">
+          <video class="shot" controls playsinline preload="none" poster="video/fire-drop.jpg" width="1920" height="1080" aria-label="Afterglow preview: warm and fast">
+            <source src="video/fire-drop.mp4" type="video/mp4">
+          </video>
+        </div>
+        <div class="player">
+          <video class="shot" controls playsinline preload="none" poster="video/calm-tide.jpg" width="1920" height="1080" aria-label="Afterglow preview: cool and calm">
+            <source src="video/calm-tide.mp4" type="video/mp4">
+          </video>
+        </div>
       </div>
     </section>
 
@@ -110,11 +114,48 @@
     </div>
   </footer>
   <script>
-    // One large button over the reel, in place of the player's small one until it starts.
-    const reel = document.querySelector('.reel video'), play = document.querySelector('.reel .play');
-    reel.controls = false;
-    play.hidden = false;
-    play.addEventListener('click', () => { play.hidden = true; reel.controls = true; reel.play(); reel.focus(); });
+    // Each video gets a large play button whenever it isn't playing, and a click
+    // on the picture plays or pauses it. Without this script the browser's own
+    // controls are there from the start.
+    const videos = [...document.querySelectorAll('.player video')];
+    for (const video of videos) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'play';
+      button.setAttribute('aria-label', 'Play: ' + video.getAttribute('aria-label'));
+      video.after(button);
+      video.controls = false;
+      const play = () => {
+        video.controls = true;
+        video.play().catch(() => {});
+        video.focus({ preventScroll: true });
+      };
+      button.addEventListener('click', play);
+      // Noted on the way down to the video, before the browser acts on the click.
+      let paused = true;
+      video.parentElement.addEventListener('click', () => { paused = video.paused; }, true);
+      video.addEventListener('click', event => {
+        if (!video.controls) {
+          event.preventDefault();
+          return play();
+        }
+        // Browsers play and pause on a click themselves, but older Safari doesn't:
+        // if nothing has changed a moment later, it's done here. Not for its row of
+        // controls along the bottom, full screen, or touch, which brings up those
+        // controls instead.
+        const onControls = event.clientY > video.getBoundingClientRect().bottom - 60;
+        if (!('webkitSetPresentationMode' in video) || onControls || event.pointerType === 'touch' || document.fullscreenElement || document.webkitFullscreenElement) return;
+        const before = paused;
+        setTimeout(() => { if (video.paused === before) before ? play() : video.pause(); }, 100);
+      });
+      video.addEventListener('play', () => {
+        button.hidden = true;
+        video.parentElement.classList.add('started');
+        // One soundtrack at a time.
+        for (const other of videos) if (other !== video) other.pause();
+      });
+      video.addEventListener('pause', () => { button.hidden = false; });
+    }
   </script>
 </body>
 </html>
